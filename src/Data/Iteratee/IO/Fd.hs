@@ -117,7 +117,7 @@ fileDriver
      -> FilePath
      -> m a
 fileDriver enumf bufsize iter filepath = CIO.bracket
-  (liftIO $ openFd filepath ReadOnly Nothing defaultFileFlags)
+  (liftIO $ openFd filepath ReadOnly defaultFileFlags)
   (liftIO . closeFd)
   (run <=< flip (enumf bufsize) iter)
 
@@ -145,7 +145,7 @@ enumFile' :: (NullPoint s, MonadIO m, MonadMask m, ReadableChunk s el) =>
   -> FilePath
   -> Enumerator s m a
 enumFile' enumf bufsize filepath iter = CIO.bracket
-  (liftIO $ openFd filepath ReadOnly Nothing defaultFileFlags)
+  (liftIO $ openFd filepath ReadOnly defaultFileFlags)
   (liftIO . closeFd)
   (flip (enumf bufsize) iter)
 

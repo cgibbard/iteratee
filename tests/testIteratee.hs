@@ -1,5 +1,5 @@
 {-# OPTIONS_GHC -O #-}
-{-# LANGUAGE NoMonomorphismRestriction, ViewPatterns, TupleSections #-}
+{-# LANGUAGE NoMonomorphismRestriction, ViewPatterns, TupleSections, FlexibleContexts #-}
 
 import Prelude as P
 

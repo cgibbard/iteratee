@@ -68,7 +68,7 @@ module Data.Iteratee.ListLike (
 )
 where
 
-import Prelude hiding (mapM_, null, head, last, drop, dropWhile, take, takeWhile, break, foldl, foldl1, length, filter, sum, product, zip, zip3, sequence_)
+import Prelude hiding (mapM_, null, head, last, drop, dropWhile, take, takeWhile, break, foldl, foldl', foldl1, length, filter, sum, product, zip, zip3, sequence_)
 
 import qualified Prelude as Prelude
 

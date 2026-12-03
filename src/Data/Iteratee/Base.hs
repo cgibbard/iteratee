@@ -79,11 +79,13 @@ instance (Eq c) => Eq (Stream c) where
   (EOF (Just e1)) == (EOF (Just e2)) = typeOf e1 == typeOf e2
   _ == _                             = False
 
+instance Semigroup c => Semigroup (Stream c) where
+  EOF mErr <> _ = EOF mErr
+  _ <> EOF mErr = EOF mErr
+  Chunk s1 <> Chunk s2 = Chunk (s1 <> s2)
+
 instance Monoid c => Monoid (Stream c) where
   mempty = Chunk mempty
-  mappend (EOF mErr) _ = EOF mErr
-  mappend _ (EOF mErr) = EOF mErr
-  mappend (Chunk s1) (Chunk s2) = Chunk (s1 `mappend` s2)
 
 -- |Map a function over a stream.
 instance Functor Stream where
@@ -167,8 +169,14 @@ bindIteratee = self
                          f_cont k e       = onCont k e
              in runIter m m_done (onCont . (flip self f .))
 
-instance NullPoint s => MonadTrans (Iteratee s) where
-  lift m = Iteratee $ \onDone _ -> m >>= flip onDone (Chunk empty)
+-- The quantified @Monad (t m)@ superclass of 'MonadTrans' (transformers-0.6)
+-- requires 'Nullable' because the 'Monad' instance does.
+instance Nullable s => MonadTrans (Iteratee s) where
+  lift = liftNullPoint
+
+-- | 'lift' for streams which are only known to have a 'NullPoint'.
+liftNullPoint :: (Monad m, NullPoint s) => m a -> Iteratee s m a
+liftNullPoint m = Iteratee $ \onDone _ -> m >>= flip onDone (Chunk empty)
 
 instance (MonadBase b m, Nullable s, NullPoint s) => MonadBase b (Iteratee s m) where
   liftBase = lift . liftBase
@@ -184,33 +192,26 @@ instance (MonadCatch m, Nullable s, NullPoint s) =>
   MonadCatch (Iteratee s m) where
     m `catch` f = Iteratee $ \od oc -> runIter m od oc `CIO.catch` (\e -> runIter (f e) od oc)
 
--- prior to exceptions-0.6, these were part of MonadCatch
-#if MIN_VERSION_exceptions(0,6,0)
-instance (MonadMask m, Nullable s, NullPoint s) =>
-  MonadMask (Iteratee s m) where
-#endif
-    mask q      = Iteratee $ \od oc -> CIO.mask $ \u -> runIter (q $ ilift u) od oc
-    uninterruptibleMask q = Iteratee $ \od oc -> CIO.uninterruptibleMask $ \u -> runIter (q $ ilift u) od oc
+-- There is no MonadMask instance: since exceptions-0.9 it requires
+-- 'generalBracket', which can't be implemented for a monad that suspends
+-- itself to wait for more input.
 
 instance forall s. (NullPoint s, Nullable s) => MonadTransControl (Iteratee s) where
-  newtype StT (Iteratee s) x =
-    StIter { unStIter :: Either (x, Stream s) (Maybe SomeException) }
-  liftWith f = lift $ f $ \t -> liftM StIter
-      (runIter t (\x s -> return $ Left (x,s))
-                 (\_ e -> return $ Right e) )
+  type StT (Iteratee s) x = Either (x, Stream s) (Maybe SomeException)
+  liftWith f = lift $ f $ \t ->
+      runIter t (\x s -> return $ Left (x,s))
+                (\_ e -> return $ Right e)
   restoreT = join . lift . liftM
                (either (uncurry idone)
                        (te . fromMaybe (iterStrExc
-                          "iteratee: error in MonadTransControl instance"))
-                      . unStIter )
+                          "iteratee: error in MonadTransControl instance")))
   {-# INLINE liftWith #-}
   {-# INLINE restoreT #-}
 
 instance (MonadBaseControl b m, Nullable s) => MonadBaseControl b (Iteratee s m) where
-  newtype StM (Iteratee s m) a =
-    StMIter { unStMIter :: ComposeSt (Iteratee s) m a}
-  liftBaseWith = defaultLiftBaseWith StMIter
-  restoreM     = defaultRestoreM unStMIter
+  type StM (Iteratee s m) a = ComposeSt (Iteratee s) m a
+  liftBaseWith = defaultLiftBaseWith
+  restoreM     = defaultRestoreM
 
 te :: SomeException -> Iteratee s m a
 te e = icont (const (te e)) (Just e)
@@ -249,7 +250,7 @@ mapIteratee :: (NullPoint s, Monad n, Monad m) =>
   (m a -> n b)
   -> Iteratee s m a
   -> Iteratee s n b
-mapIteratee f = lift . f . run
+mapIteratee f = liftNullPoint . f . run
 {-# DEPRECATED mapIteratee "This function will be removed, compare to 'ilift'" #-}
 
 -- | Lift a computation in the inner monad of an iteratee.
